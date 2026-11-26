@@ -7,6 +7,8 @@ from src.conversation.extraction import (
     ExtractedDiscoveryAnswer,
 )
 from src.agent.instructions import DISCOVERY_QUESTIONS
+from datetime import date, datetime, timedelta
+from src.scheduling.models import AvailabilitySlot
 
 class MockLLMClient:
     """Simulates an LLM response without calling Ollama."""
@@ -33,7 +35,7 @@ class FakeDiscoveryExtractor:
         self.error = error
         self.calls = []
 
-    async def extract(self, caller_message):
+    async def extract(self, caller_message, language="en"):
         self.calls.append(caller_message)
 
         if self.error:
@@ -58,14 +60,55 @@ class FakeKnowledgeRetriever:
             "message": "Test retrieval completed.",
         }
 
+class FakeSchedulingService:
+    """Fake scheduling service for engine tests."""
+
+    def __init__(self, slots=None, error=None, booking_error=None):
+        self.slots = slots or []
+        self.error = error
+        self.booking_error = booking_error
+        self.calls = []
+        self.booking_requests = []
+
+    async def get_availability(self, start_date, days=7):
+        self.calls.append(
+            {
+                "start_date": start_date,
+                "days": days,
+            }
+        )
+
+        if self.error:
+            raise self.error
+
+        return self.slots
+
+    async def create_booking(self, request):
+        self.booking_requests.append(request)
+
+        if self.booking_error:
+            raise self.booking_error
+
+        from src.scheduling.models import BookingConfirmation
+
+        return BookingConfirmation(
+            booking_id="TEST-BOOKING-001",
+            status="confirmed",
+            appointment_type=request.appointment_type,
+            start_time=request.preferred_start,
+            end_time=request.preferred_start + timedelta(hours=1),
+            invitee_email=request.email,
+        )
+
 def make_engine(
     llm_client=None,
     knowledge_retriever=None,
     booking_available=False,
     response_policy=None,
     discovery_extractor=None,
+    scheduling_service=None,
 ):
-    """Creates an engine with an isolated discovery extractor."""
+    """Creates an engine with isolated dependencies."""
 
     return ConversationEngine(
         llm_client=llm_client or MockLLMClient(),
@@ -75,6 +118,7 @@ def make_engine(
         discovery_extractor=(
             discovery_extractor or FakeDiscoveryExtractor()
         ),
+        scheduling_service=scheduling_service,
     )
 
 def make_answer(
@@ -493,7 +537,7 @@ async def test_engine_calls_extractor_after_main_llm():
             self.llm = llm
             self.called_after_main_llm = False
 
-        async def extract(self, caller_message):
+        async def extract(self, caller_message, language="en"):
             self.called_after_main_llm = self.llm.call_count == 1
             return DiscoveryExtraction(answers=[])
 
@@ -566,3 +610,184 @@ async def test_engine_instructs_llm_to_respond_in_detected_language(
         for message in messages
         if message["role"] == "system"
     )
+
+@pytest.mark.asyncio
+async def test_engine_retrieves_availability_after_contact_collection():
+    today = date.today()
+
+    slots = [
+        AvailabilitySlot(
+            start_time=datetime(
+                today.year,
+                today.month,
+                today.day,
+                10,
+                0,
+            ),
+            end_time=datetime(
+                today.year,
+                today.month,
+                today.day,
+                11,
+                0,
+            ),
+        ),
+        AvailabilitySlot(
+            start_time=datetime(
+                today.year,
+                today.month,
+                today.day,
+                14,
+                0,
+            ),
+            end_time=datetime(
+                today.year,
+                today.month,
+                today.day,
+                15,
+                0,
+            ),
+        ),
+    ]
+
+    scheduling_service = FakeSchedulingService(slots=slots)
+
+    engine = make_engine(
+        booking_available=True,
+        scheduling_service=scheduling_service,
+    )
+
+    state = create_conversation("availability-integration-test")
+
+    await engine.respond(
+        state,
+        "I would like to book a tour.",
+    )
+
+    assert state.booking.status == "collecting_details"
+
+    response = await engine.respond(
+        state,
+        "My name is John Doe. "
+        "My email is john@example.com. "
+        "My phone number is +2348012345678.",
+    )
+
+    assert len(scheduling_service.calls) == 1
+
+    assert scheduling_service.calls[0]["days"] == 7
+
+    assert state.booking.status == "awaiting_selection"
+
+    assert len(state.booking.available_slots) == 2
+
+    assert "available" in response.lower() or "appointment" in response.lower()
+
+@pytest.mark.asyncio
+async def test_engine_handles_scheduling_service_failure():
+    scheduling_service = FakeSchedulingService(
+        error=RuntimeError("Scheduling service unavailable")
+    )
+
+    engine = make_engine(
+        booking_available=True,
+        scheduling_service=scheduling_service,
+    )
+
+    state = create_conversation("scheduling-failure-test")
+
+    await engine.respond(
+        state,
+        "I would like to book a tour.",
+    )
+
+    response = await engine.respond(
+        state,
+        "My name is John Doe. "
+        "My email is john@example.com. "
+        "My phone number is +2348012345678.",
+    )
+
+    assert len(scheduling_service.calls) == 1
+
+    assert state.booking.status == "failed"
+
+    assert state.booking.error_message is not None
+
+    assert isinstance(response, str)
+
+    assert len(response.strip()) > 0
+
+@pytest.mark.asyncio
+async def test_engine_confirms_and_creates_booking():
+    from src.scheduling.models import AvailabilitySlot
+
+    slot_start = datetime.now().replace(
+        hour=10, minute=0, second=0, microsecond=0
+    ) + timedelta(days=1)
+
+    slot = AvailabilitySlot(
+        start_time=slot_start,
+        end_time=slot_start + timedelta(hours=1),
+    )
+
+    scheduler = FakeSchedulingService(slots=[slot])
+
+    engine = make_engine(
+        booking_available=True,
+        scheduling_service=scheduler,
+    )
+
+    state = create_conversation("booking-confirm-test")
+    state.booking.status = "awaiting_confirmation"
+    state.booking.appointment_type = "community_tour"
+    state.booking.first_name = "Daniel"
+    state.booking.last_name = "Smith"
+    state.booking.email = "daniel@example.com"
+    state.booking.phone = "+2348012345678"
+    state.booking.selected_slot = slot.model_dump(mode="json")
+
+    response = await engine.respond(state, "Yes, please")
+
+    assert state.booking.status == "confirmed"
+    assert state.booking.confirmation["booking_id"] == "TEST-BOOKING-001"
+    assert len(scheduler.booking_requests) == 1
+    assert "successfully booked" in response
+
+@pytest.mark.asyncio
+async def test_engine_declines_booking_and_returns_to_selection():
+    engine = make_engine()
+    state = create_conversation("booking-decline-test")
+
+    state.booking.status = "awaiting_confirmation"
+    state.booking.selected_slot = {"start_time": "2026-11-27T10:00:00"}
+    state.booking.available_slots = [
+        {"start_time": "2026-11-27T10:00:00"}
+    ]
+
+    response = await engine.respond(state, "No thanks")
+
+    assert state.booking.status == "awaiting_selection"
+    assert state.booking.selected_slot is None
+    assert "choose another appointment time" in response
+
+@pytest.mark.asyncio
+async def test_engine_clarifies_uncertain_booking_confirmation():
+    scheduler = FakeSchedulingService()
+
+    engine = make_engine(
+        booking_available=True,
+        scheduling_service=scheduler,
+    )
+
+    state = create_conversation("booking-uncertain-test")
+    state.booking.status = "awaiting_confirmation"
+    state.booking.selected_slot = {
+        "start_time": "2026-11-27T10:00:00"
+    }
+
+    response = await engine.respond(state, "I'm not sure")
+
+    assert state.booking.status == "awaiting_confirmation"
+    assert "say yes or no" in response
+    assert len(scheduler.booking_requests) == 0

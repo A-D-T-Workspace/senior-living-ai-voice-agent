@@ -61,3 +61,61 @@ async def test_conversation_can_be_deleted(tmp_path):
     await store.delete("session-003")
 
     assert await store.get("session-003") is None
+
+@pytest.mark.asyncio
+async def test_booking_state_persists_across_store_instances(tmp_path):
+    database_url = f"sqlite:///{tmp_path / 'booking_test.db'}"
+
+    first_store = ConversationStore(database_url)
+    await first_store.initialize()
+
+    state = ConversationState(session_id="booking-session-001")
+
+    state.booking.status = "awaiting_selection"
+    state.booking.appointment_type = "community_tour"
+
+    state.booking.available_slots = [
+        {
+            "start_time": "2026-11-25T10:00:00",
+            "end_time": "2026-11-25T11:00:00",
+        },
+        {
+            "start_time": "2026-11-25T14:00:00",
+            "end_time": "2026-11-25T15:00:00",
+        },
+    ]
+
+    state.booking.selected_slot = {
+        "start_time": "2026-11-25T10:00:00",
+        "end_time": "2026-11-25T11:00:00",
+    }
+
+    state.booking.confirmation = {
+        "booking_id": "booking-001",
+        "status": "confirmed",
+    }
+
+    await first_store.save(state)
+
+    second_store = ConversationStore(database_url)
+    await second_store.initialize()
+
+    retrieved = await second_store.get("booking-session-001")
+
+    assert retrieved is not None
+    assert retrieved.booking.status == "awaiting_selection"
+    assert retrieved.booking.appointment_type == "community_tour"
+
+    assert len(retrieved.booking.available_slots) == 2
+    assert retrieved.booking.available_slots[0]["start_time"] == (
+        "2026-11-25T10:00:00"
+    )
+
+    assert retrieved.booking.selected_slot is not None
+    assert retrieved.booking.selected_slot["start_time"] == (
+        "2026-11-25T10:00:00"
+    )
+
+    assert retrieved.booking.confirmation is not None
+    assert retrieved.booking.confirmation["booking_id"] == "booking-001"
+    assert retrieved.booking.confirmation["status"] == "confirmed"

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = ""
+    multilingual_ollama_model: str = ""
 
     whisper_model: str = "base"
     piper_voice: str = ""

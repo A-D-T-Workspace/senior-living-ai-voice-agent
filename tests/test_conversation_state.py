@@ -159,3 +159,42 @@ def test_build_llm_messages_includes_evidence_status_rules():
     assert "unconfirmed" in evidence_message
     assert "Never change, exaggerate, or weaken an evidence status." in evidence_message
     assert "Never reveal the fictional demonstration address." in evidence_message
+
+def test_conversation_starts_with_default_booking_state():
+    state = create_conversation("booking-session-001")
+
+    assert state.booking.status == "idle"
+    assert state.booking.appointment_type is None
+    assert state.booking.available_slots == []
+    assert state.booking.selected_slot is None
+    assert state.booking.confirmation is None
+    assert state.booking.error_message is None
+
+def test_booking_state_can_be_updated():
+    state = create_conversation("booking-session-002")
+
+    state.booking.status = "collecting_details"
+    state.booking.appointment_type = "community_tour"
+
+    assert state.booking.status == "collecting_details"
+    assert state.booking.appointment_type == "community_tour"
+
+def test_booking_state_stores_available_slots():
+    state = create_conversation("booking-session-003")
+
+    state.booking.status = "awaiting_selection"
+
+    state.booking.available_slots = [
+        {
+            "start_time": "2026-11-25T10:00:00",
+            "end_time": "2026-11-25T11:00:00",
+        },
+        {
+            "start_time": "2026-11-25T14:00:00",
+            "end_time": "2026-11-25T15:00:00",
+        },
+    ]
+
+    assert state.booking.status == "awaiting_selection"
+    assert len(state.booking.available_slots) == 2
+    assert state.booking.available_slots[0]["start_time"] == "2026-11-25T10:00:00"

@@ -9,13 +9,21 @@ class OllamaClient:
     MAX_ATTEMPTS = 2
     RETRY_DELAY_SECONDS = 1
 
-    def __init__(self):
+    def __init__(
+        self,
+        model: str | None = None,
+        num_predict: int = 200,
+    ):
         settings = get_settings()
         self.base_url = settings.ollama_base_url.rstrip("/")
-        self.model = settings.ollama_model
+        self.model = model or settings.ollama_model
+        self.num_predict = num_predict
 
         if not self.model:
-            raise ValueError("OLLAMA_MODEL is not configured.")
+            raise ValueError("No Ollama model is configured.")
+
+        if self.num_predict < 1:
+            raise ValueError("num_predict must be positive.")
 
     async def chat(
         self,
@@ -29,7 +37,7 @@ class OllamaClient:
             "messages": messages,
             "stream": False,
             "options": {
-                "num_predict": 200,
+                "num_predict": self.num_predict,
             },
         }
 
