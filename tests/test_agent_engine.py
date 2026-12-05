@@ -70,13 +70,18 @@ class FakeSchedulingService:
         self.calls = []
         self.booking_requests = []
 
-    async def get_availability(self, start_date, days=7):
-        self.calls.append(
-            {
-                "start_date": start_date,
-                "days": days,
-            }
-        )
+    async def get_availability(
+        self,
+        start_date,
+        days=7,
+        timezone_name="Africa/Lagos"
+    ):
+
+        self.calls.append({
+            "start_date": start_date,
+            "days": days,
+            "timezone_name": timezone_name,
+        })
 
         if self.error:
             raise self.error

@@ -17,6 +17,7 @@ from src.scheduling.service import SchedulingService
 from src.storage.conversation_store import ConversationStore
 from src.voice.livekit_stt import FasterWhisperSTT
 from src.voice.livekit_tts import PiperTTS
+from src.scheduling.calendly_provider import CalendlyProvider
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -73,10 +74,17 @@ async def entrypoint(ctx: JobContext) -> None:
             f"Conversation session {session_id} is not active."
         )
 
-    scheduling_service = SchedulingService()
+    try:
+        scheduling_service = SchedulingService(
+            provider=CalendlyProvider()
+        )
+    except Exception:
+        logger.exception("Failed to initialize Calendly provider.")
+        raise
 
     engine = ConversationEngine(
         scheduling_service=scheduling_service,
+        booking_available=True,
     )
 
     language_context = {"language": "en"}
@@ -96,6 +104,14 @@ async def entrypoint(ctx: JobContext) -> None:
         ),
         llm=conversation_llm,
         tts=PiperTTS(),
+        turn_handling={
+            "turn_detection": "vad",
+            "endpointing": {
+                "mode": "fixed",
+                "min_delay": 2.0,
+                "max_delay": 5.0,
+            },
+        },
     )
 
     agent = WillowBrookVoiceAgent()

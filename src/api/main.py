@@ -13,6 +13,7 @@ from src.conversation.state import create_conversation
 from src.storage.conversation_store import ConversationStore
 from src.voice import VoiceService
 from src.scheduling.service import SchedulingService
+from src.scheduling.provider import MockCalendlyProvider
 from datetime import timedelta
 from livekit.api import AccessToken, VideoGrants
 
@@ -47,7 +48,10 @@ app.mount(
     name="static",
 )
 
-scheduling_service = SchedulingService()
+scheduling_service = SchedulingService(
+    provider=MockCalendlyProvider()
+)
+
 voice_service = VoiceService(
     scheduling_service=scheduling_service
 )

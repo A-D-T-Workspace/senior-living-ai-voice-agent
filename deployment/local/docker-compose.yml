@@ -1,0 +1,64 @@
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: docker/api.Dockerfile
+    container_name: seniorliving-api
+    env_file:
+      - ../../.env
+    environment:
+      APP_ENV: development
+      DEBUG: "false"
+      DATABASE_URL: sqlite:////app/data/senior_living.db
+      OLLAMA_BASE_URL: http://ollama:11434
+      PIPER_VOICE: /app/models/piper/en_US-lessac-medium.onnx
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../../data:/app/data
+      - ../../models/piper:/app/models/piper:ro
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: docker/worker.Dockerfile
+    container_name: seniorliving-worker
+    env_file:
+      - ../../.env
+    environment:
+      APP_ENV: development
+      DATABASE_URL: sqlite:////app/data/senior_living.db
+      OLLAMA_BASE_URL: http://ollama:11434
+      PIPER_VOICE: /app/models/piper/en_US-lessac-medium.onnx
+      HF_HOME: /root/.cache/huggingface
+      DEBUG: "false"
+    volumes:
+      - ../../data:/app/data
+      - ../../models/piper:/app/models/piper:ro
+      - ../../.cache/huggingface:/root/.cache/huggingface
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: seniorliving-ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  ollama_data:

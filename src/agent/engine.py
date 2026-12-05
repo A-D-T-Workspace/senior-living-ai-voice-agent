@@ -328,11 +328,22 @@ class ConversationEngine:
                     response = (
                         f"Your appointment has been successfully "
                         f"booked for {formatted_time}. "
-                        f"A confirmation will be associated with "
+                        f"A confirmation will be sent to "
                         f"{confirmation.invitee_email}. "
                         f"Your booking reference is "
                         f"{confirmation.booking_id}."
                     )
+
+                    if confirmation.meeting_url:
+                        response += (
+                            f" Your Google Meet link is "
+                            f"{confirmation.meeting_url}."
+                        )
+                    else:
+                        response += (
+                            " Your meeting details will be included "
+                            "in the Calendly confirmation email."
+                        )
 
                 except Exception:
                     logger.exception(
@@ -460,11 +471,6 @@ class ConversationEngine:
                     "email address"
                 )
 
-            if not state.booking.phone:
-                missing_details.append(
-                    "phone number"
-                )
-
             if missing_details:
 
                 if len(missing_details) == 1:
@@ -521,6 +527,7 @@ class ConversationEngine:
                 available_slots = await self.scheduling_service.get_availability(
                     start_date=today,
                     days=7,
+                    timezone_name="Africa/Lagos",
                 )
 
                 if not available_slots:
@@ -543,16 +550,18 @@ class ConversationEngine:
 
                     return response
 
+                offered_slots = available_slots[:5]
+
                 state.booking.available_slots = [
                     slot.model_dump(mode="json")
-                    for slot in available_slots
+                    for slot in offered_slots
                 ]
 
                 state.booking.status = "awaiting_selection"
 
                 slot_messages = []
 
-                for index, slot in enumerate(available_slots, start=1):
+                for index, slot in enumerate(offered_slots, start=1):
                     start_time = slot.start_time
 
                     if start_time.tzinfo is None:
@@ -573,18 +582,13 @@ class ConversationEngine:
                 slots_text = "\n".join(slot_messages)
 
                 response = (
-                    "Here are the available appointment times "
+                    "Here are the first available appointment times "
                     "over the next seven days:\n\n"
                     f"{slots_text}\n\n"
                     "Which time would work best for you?"
                 )
 
-                add_message(
-                    state,
-                    "assistant",
-                    response,
-                )
-
+                add_message(state, "assistant", response)
                 return response
 
             except Exception as exc:
@@ -601,12 +605,7 @@ class ConversationEngine:
                     "Please try again shortly."
                 )
 
-                add_message(
-                    state,
-                    "assistant",
-                    response,
-                )
-
+                add_message(state, "assistant", response)
                 return response
 
         booking_intent = (
@@ -647,9 +646,8 @@ class ConversationEngine:
             response = (
                 "I'd be happy to help arrange that for you. "
                 "Before we check available appointment times, "
-                "could I collect a few details? "
-                "May I have your first and last name, email address, "
-                "and phone number?"
+                "could I have your first and last name "
+                "and email address?"
             )
 
             add_message(

@@ -33,6 +33,18 @@
                 Stop and send
             </button>
 
+            <div id="livekitControls">
+                <button id="liveStartButton" disabled>
+                    Start Live Conversation
+                </button>
+
+                <button id="liveStopButton" disabled>
+                    End Live Conversation
+                </button>
+            </div>
+
+            <div id="remoteAudio"></div>
+
             <div>
                 <h3>You said</h3>
                 <p id="callerText">Your message will appear here.</p>
@@ -50,6 +62,7 @@
             <p>WillowBrook is a fictional demonstration community.</p>
         </footer>
     </main>
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
     <script src="/static/app.js"></script>
 </body>
 </html>

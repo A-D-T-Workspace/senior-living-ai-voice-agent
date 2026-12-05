@@ -18,8 +18,8 @@ class MockCalendlyProvider:
         self,
         start_date: date,
         days: int = 7,
+        timezone_name: str = "Africa/Lagos",
     ) -> list[AvailabilitySlot]:
-        """Generate mock weekday appointment slots."""
 
         slots = []
 

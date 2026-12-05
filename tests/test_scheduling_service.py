@@ -5,10 +5,13 @@ import pytest
 
 from src.scheduling.models import BookingRequest
 from src.scheduling.service import SchedulingService
+from src.scheduling.provider import MockCalendlyProvider
 
 @pytest.mark.asyncio
 async def test_service_returns_availability():
-    service = SchedulingService()
+    service = SchedulingService(
+        provider=MockCalendlyProvider()
+    )
 
     slots = await service.get_availability(
         start_date=date(2026, 11, 9),
@@ -20,7 +23,9 @@ async def test_service_returns_availability():
 
 @pytest.mark.asyncio
 async def test_service_creates_booking():
-    service = SchedulingService()
+    service = SchedulingService(
+        provider=MockCalendlyProvider()
+    )
 
     request = BookingRequest(
         first_name="Ada",
